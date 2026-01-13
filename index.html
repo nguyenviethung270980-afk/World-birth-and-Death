@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>World Birth & Death – Live Map</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0b0f19;
+      color: white;
+    }
+
+    header {
+      background: #111827;
+      padding: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    header h1 {
+      font-size: 18px;
+      margin: 0;
+    }
+
+    .stats {
+      display: flex;
+      gap: 20px;
+      font-size: 14px;
+    }
+
+    .born { color: #22c55e; }
+    .death { color: #ef4444; }
+
+    #map {
+      width: 100%;
+      height: calc(100vh - 80px);
+    }
+
+    .legend {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(0,0,0,0.75);
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+
+    .green { background: #22c55e; }
+    .red { background: #ef4444; }
+
+    footer {
+      position: absolute;
+      right: 20px;
+      bottom: 20px;
+      font-size: 11px;
+      opacity: 0.6;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🌍 World Birth & Death – Live Simulation</h1>
+  <div class="stats">
+    <div>👶 Born: <span id="bornCount" class="born">0</span></div>
+    <div>⚰️ Deaths: <span id="deathCount" class="death">0</span></div>
+  </div>
+</header>
+
+<div id="map"></div>
+
+<div class="legend">
+  <div><span class="dot green"></span> Birth event</div>
+  <div><span class="dot red"></span> Death event</div>
+  <div>📍 Population-weighted locations</div>
+</div>
+
+<footer>
+  Data is estimated & visualized for education
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // Initialize map
+  const map = L.map('map', { worldCopyJump: true }).setView([20, 0], 2);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  // Random location across the entire world (uniform distribution)
+  // Realistic LAND location using GeoJSON land polygons
+  let landPolygons = null;
+
+  async function loadLandData() {
+    const res = await fetch('https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson');
+    const data = await res.json();
+    landPolygons = data.features.map(f => f.geometry);
+  }
+
+  function pointInPolygon(point, vs) {
+    const x = point[1], y = point[0];
+    let inside = false;
+    for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+      const xi = vs[i][0], yi = vs[i][1];
+      const xj = vs[j][0], yj = vs[j][1];
+      const intersect = ((yi > y) !== (yj > y)) &&
+        (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function isOnLand(lat, lng) {
+    if (!landPolygons) return false;
+    for (const geo of landPolygons) {
+      if (geo.type === 'Polygon') {
+        if (pointInPolygon([lat, lng], geo.coordinates[0])) return true;
+      }
+      if (geo.type === 'MultiPolygon') {
+        for (const poly of geo.coordinates) {
+          if (pointInPolygon([lat, lng], poly[0])) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function randomRealisticLandLocation() {
+    let lat, lng;
+    do {
+      lat = Math.random() * 170 - 85;
+      lng = Math.random() * 360 - 180;
+    } while (!isOnLand(lat, lng));
+    return [lat, lng];
+  }
+
+  let landReady = false;
+  loadLandData().then(() => {
+    landReady = true;
+  });
+
+  let bornTotal = 0;
+  let deathTotal = 0;
+
+  const bornPerSecond = 4;
+  const deathPerSecond = 2;
+
+  function spawnEvent(type) {
+    const color = type === 'born' ? '#22c55e' : '#ef4444';
+
+    const marker = L.circleMarker(randomRealisticLandLocation(), {
+      radius: 5,
+      color,
+      fillColor: color,
+      fillOpacity: 0.9
+    }).addTo(map);
+
+    setTimeout(() => map.removeLayer(marker), 5000);
+  }
+
+  function update() {
+    if (!landReady) return; // wait until land data is loaded
+    for (let i = 0; i < bornPerSecond; i++) {
+      bornTotal++;
+      spawnEvent('born');
+    }
+
+    for (let i = 0; i < deathPerSecond; i++) {
+      deathTotal++;
+      spawnEvent('death');
+    }
+
+    document.getElementById('bornCount').textContent = bornTotal.toLocaleString();
+    document.getElementById('deathCount').textContent = deathTotal.toLocaleString();
+  }
+
+  setInterval(update, 1000);
+</script>
+
+</body>
+</html>
